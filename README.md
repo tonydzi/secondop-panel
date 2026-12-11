@@ -42,7 +42,7 @@ Optional, to get a `secondop-panel` command (declared in `pyproject.toml`): `pip
 python secondop_panel.py selftest
 python secondop_panel.py doctor
 ```
-Expected: `selftest: <N> checks, 0 failed` and exit `0` (offline, no keys; this clone printed `33 checks`). `doctor` prints one line per reviewer: `OK`, `DEGRADED` (installed but refusing) or `ABSENT`, and whether live families meet quorum. Without `panel.json`, `doctor` prints `no rails configured` and exits `2`. A real review (`t3`) exits `0` only when quorum is met, `3` when there was no independent second opinion (treat as a warning, never a pass), `2` on bad config.
+Expected: `selftest: <N> checks, 0 failed` and exit `0` (offline, no keys; this clone printed `42 checks`). `doctor` prints one line per reviewer: `OK`, `DEGRADED` (installed but refusing) or `ABSENT`, and whether live families meet quorum. Without `panel.json`, `doctor` prints `no rails configured` and exits `2`. A real review (`t3`) exits `0` only when quorum is met, `3` when there was no independent second opinion (treat as a warning, never a pass), `2` on bad config.
 
 ### Uninstall / rollback
 Delete the cloned folder (or the copied `secondop_panel.py`, `panel.json`, `panel_usage.jsonl`). `pip uninstall secondop-panel` if you used `pip install .`. Remove any hook or CI step you added that calls it.
@@ -116,7 +116,7 @@ python secondop_panel.py t3 --task new-cache --files src/cache.py tests/test_cac
 git clone https://github.com/tonydzi/secondop-panel.git && cd secondop-panel
 cp panel.example.json panel.json         # edit: keep the rails you actually have
 export OPENROUTER_API_KEY=...            # or point the rails at your own endpoints
-python secondop_panel.py selftest        # offline: 33 checks, no network, no keys
+python secondop_panel.py selftest        # offline: 42 checks, no network, no keys
 python secondop_panel.py doctor          # which rails are alive on THIS machine
 python secondop_panel.py t3 --task my-fix --files src/a.py --context "what I did"
 ```
