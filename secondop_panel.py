@@ -265,12 +265,44 @@ def build_prompt(role, note, files_block, diff_text=""):
 #     machine never had (ABSENT). The first is broken and must be fixed; the second is a node
 #     without that vendor. Reporting them identically sent us hunting the wrong thing.
 
+DEFAULT_QUORUM = 2
+
 DEFAULT_CONF = {
-    "quorum": 2,
+    "quorum": DEFAULT_QUORUM,
     "timeout_s": 180,
     "http_max_tokens": 4000,
     "rails": [],
 }
+
+
+def quorum_problem(value):
+    """Return a one-line problem for a bad ``quorum``, or None when the value is usable.
+
+    The exit code IS the gate: ``len(families) < need`` can never be true when ``need <= 0``,
+    so a template that rendered ``0`` (or a CI override of ``-1``) turned the promise into a
+    no-op that still exited 0. A non-integer either truncated (``2.7``) or crashed with a
+    traceback (``"two"``), which a caller reads as "tool broken", not "bad config".
+    ``True`` is an ``int`` in Python and would silently mean 1, so the type is checked first.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return ("quorum must be a whole number of at least 1, got %r -- quorum counts distinct "
+                "families and cannot be switched off from the config" % (value,))
+    if value < 1:
+        return ("quorum must be at least 1, got %d -- 0 or less means the gate can never fire"
+                % value)
+    return None
+
+
+def quorum_need(conf):
+    """Read the quorum for the two counting sites, keeping the gate closed on a bad value.
+
+    ``validate_conf()`` reports a bad ``quorum`` and ``main()`` exits 2 before any panel runs,
+    so this fallback only matters for a direct ``run_panel()``/``cmd_doctor()`` caller (the
+    selftest calls ``run_panel()`` with ``{"quorum": 0}`` on purpose). Falling back to
+    ``DEFAULT_QUORUM`` keeps the promise that a bad number can never make the gate greener.
+    """
+    raw = conf.get("quorum", DEFAULT_QUORUM)
+    return DEFAULT_QUORUM if quorum_problem(raw) else raw
 
 
 def load_conf(path=None):
@@ -299,6 +331,10 @@ def validate_conf(conf):
     Nameless rails are a config bug, so they are refused at the door instead of being counted wrong.
     """
     problems, seen = [], set()
+    if "quorum" in conf:
+        q = quorum_problem(conf["quorum"])
+        if q:
+            problems.append(q)
     for i, r in enumerate(conf.get("rails", [])):
         who = r.get("name") or "rail #%d" % i
         if not r.get("name"):
@@ -612,7 +648,7 @@ def run_panel(prompt, rails, conf, task="", point="t3", degraded=False, quiet=Fa
             print(r["reply"] if ok else ("!! NO ANSWER: %s" % (r["err"] or "?")))
 
     fams = families_answered(results)
-    need = int(conf.get("quorum", 2))
+    need = quorum_need(conf)
     off_contract = [r["name"] for r in results
                     if (r.get("reply") or "").strip() and r.get("finding") is None]
     if not quiet:
@@ -752,7 +788,7 @@ def cmd_doctor(conf):
             print("  %-10s ABSENT   %s%s" % (name, err, tag))
         else:
             print("  %-10s DEGRADED %s%s" % (name, err, tag))
-    need = int(conf.get("quorum", 2))
+    need = quorum_need(conf)
     print("\n%d live famil%s in the panel, quorum needs %d -> %s"
           % (len(alive_fams), "y" if len(alive_fams) == 1 else "ies", need,
              "OK" if len(alive_fams) >= need else "NOT ENOUGH (the panel would exit 3)"))
@@ -884,6 +920,36 @@ def cmd_selftest():
                               quiet=False)
     chk("a degraded (paths-only) run can never return 0", rc_deg == 3)
 
+    # One helper validates the config value and the --quorum override. Each shape below used to
+    # slip through: 0/-1 made the gate unsatisfiable, "two" crashed with a traceback, 2.7
+    # truncated, and True is an int in Python so it meant 1.
+    good_rails = [{"name": "g1", "family": "f1", "kind": "cmd", "cmd": ["x"]}]
+    for bad, label in [(0, "0"), (-1, "-1"), ("two", '"two"'), (2.7, "2.7"), (True, "true")]:
+        probs = validate_conf({"quorum": bad, "rails": good_rails})
+        chk("config quorum %s is refused by the shared helper" % label,
+            len(probs) == 1 and "quorum" in probs[0])
+    chk("config quorum 1 and 2 are accepted",
+        validate_conf({"quorum": 1, "rails": good_rails}) == []
+        and validate_conf({"quorum": 2, "rails": good_rails}) == [])
+
+    with tempfile.TemporaryDirectory() as td:
+        conf_path = os.path.join(td, "panel.json")
+        with open(conf_path, "w", encoding="utf-8") as fh:
+            json.dump({"quorum": 2, "timeout_s": 5, "rails": good_rails}, fh)
+        for bad in ("-1", "0"):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc_cli = main(["t3", "--conf", conf_path, "--quorum", bad, "--task", "selftest"])
+            err_text = err.getvalue()
+            chk("--quorum %s exits 2 naming the value (not a traceback)" % bad,
+                rc_cli == 2 and "quorum" in err_text and "got " + bad in err_text)
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc_direct, _ = run_panel("x", [{"name": "ghost", "family": "gh", "kind": "cmd",
+                                        "cmd": ["definitely-not-a-real-binary-xyz"]}],
+                                 {"quorum": "two", "timeout_s": 5}, task="selftest")
+    chk("a direct run_panel with a non-integer quorum cannot go green", rc_direct == 3)
+
     chk("blank reply is not an opinion even with the contract check off",
         len(families_answered([{"name": "a", "family": "x", "reply": "   \n "}],
                               require_contract=False)) == 0)
@@ -904,7 +970,8 @@ def main(argv=None):
     ap.add_argument("--diff", default="", metavar="BASE", help="also send `git diff BASE`")
     ap.add_argument("--rails", default="", help="comma-separated rail names (default: all)")
     ap.add_argument("--role", default="", choices=["", "verify", "counter", "break", "strategy"])
-    ap.add_argument("--quorum", type=int, default=0, help="override distinct families needed")
+    ap.add_argument("--quorum", type=int, default=None,
+                    help="override distinct families needed (at least 1)")
     ap.add_argument("--timeout", type=int, default=0)
     ap.add_argument("--paths-only", action="store_true",
                     help="send file NAMES instead of contents (degraded: can never exit 0)")
@@ -919,15 +986,17 @@ def main(argv=None):
         return cmd_selftest()
 
     conf = load_conf(a.conf or None)
+    # Overrides apply BEFORE validation, so a bad --quorum goes through the same helper and
+    # exits 2 with the same one-line reason instead of falling through to the panel.
+    if a.quorum is not None:
+        conf["quorum"] = a.quorum
+    if a.timeout:
+        conf["timeout_s"] = a.timeout
     problems = validate_conf(conf)
     if problems:
         sys.stderr.write("ERROR: unusable panel config (%s):\n%s\n"
                          % (a.conf or CONF_PATH, "\n".join("  - " + p for p in problems)))
         return 2
-    if a.quorum:
-        conf["quorum"] = a.quorum
-    if a.timeout:
-        conf["timeout_s"] = a.timeout
 
     if a.command == "doctor":
         return cmd_doctor(conf)
