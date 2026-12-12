@@ -5,6 +5,9 @@ recorded after the fact from the tag, not backdated.
 
 ## [Unreleased]
 
+### Fixed
+- **Quorum is validated once, in the config and on the CLI.** A quorum of 0, a negative or non-integer value, or `true` now exits 2 with the field named instead of letting the gate pass with zero answers. Thanks to @Beehtrix (#5), who fixed #1.
+
 ## [1.0.2] - 2026-11-21
 
 ### Changed
