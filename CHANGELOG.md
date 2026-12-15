@@ -4,6 +4,8 @@ What shipped, in plain words. This file did not exist before 2026-11-06: the ent
 recorded after the fact from the tag, not backdated.
 
 ## [Unreleased]
+### Fixed
+- **`panel.json` is found in the project the command runs in.** The usage log now follows the config that passed validation, so a rejected config cannot point it at a deleted folder. Thanks to @Beehtrix (#6).
 
 
 ## [1.0.3] - 2026-12-12
