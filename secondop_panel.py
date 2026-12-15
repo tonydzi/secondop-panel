@@ -74,8 +74,37 @@ except Exception:  # pragma: no cover - ancient Python or a redirected stream
     pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONF_PATH = os.environ.get("SECONDOP_PANEL_CONF") or os.path.join(HERE, "panel.json")
-USAGE_LOG = os.environ.get("SECONDOP_PANEL_LOG") or os.path.join(HERE, "panel_usage.jsonl")
+_CONF_ENV = os.environ.get("SECONDOP_PANEL_CONF")
+_LOG_ENV = os.environ.get("SECONDOP_PANEL_LOG")
+CONF_PATH = _CONF_ENV or os.path.join(HERE, "panel.json")
+USAGE_LOG = _LOG_ENV or os.path.join(HERE, "panel_usage.jsonl")
+
+
+def resolve_conf_path(cwd=None):
+    """The config to read: $SECONDOP_PANEL_CONF, else ./panel.json, else the one beside the script.
+
+    `pip install .` puts the script in site-packages, so the folder beside it is
+    never the project the human runs it in; the README has them copy
+    panel.example.json to panel.json in the project they run it from (#3).
+    """
+    if _CONF_ENV:
+        return _CONF_ENV
+    local = os.path.join(os.path.abspath(cwd or os.getcwd()), "panel.json")
+    if os.path.isfile(local):
+        return local
+    return CONF_PATH
+
+
+def resolve_usage_log(conf_path=None):
+    """Where the usage log goes: $SECONDOP_PANEL_LOG, else beside the config that is in use.
+
+    A log beside the config keeps an installed copy from writing into
+    site-packages, which a system Python may refuse (#3).
+    """
+    if _LOG_ENV:
+        return _LOG_ENV
+    base = os.path.dirname(conf_path or CONF_PATH) or HERE
+    return os.path.join(base, "panel_usage.jsonl")
 
 VERSION = "1.0.3"
 
@@ -985,7 +1014,11 @@ def main(argv=None):
     if a.command == "selftest":
         return cmd_selftest()
 
-    conf = load_conf(a.conf or None)
+    conf_path = os.path.abspath(a.conf) if a.conf else resolve_conf_path()
+    if a.conf and not os.path.isfile(conf_path):
+        sys.stderr.write("ERROR: --conf %s does not exist\n" % a.conf)
+        return 2
+    conf = load_conf(conf_path)
     # Overrides apply BEFORE validation, so a bad --quorum goes through the same helper and
     # exits 2 with the same one-line reason instead of falling through to the panel.
     if a.quorum is not None:
@@ -995,8 +1028,12 @@ def main(argv=None):
     problems = validate_conf(conf)
     if problems:
         sys.stderr.write("ERROR: unusable panel config (%s):\n%s\n"
-                         % (a.conf or CONF_PATH, "\n".join("  - " + p for p in problems)))
+                         % (conf_path, "\n".join("  - " + p for p in problems)))
         return 2
+    # Point the log at the config that passed the checks: a rejected config must not leave
+    # the usage log in a folder the caller is about to delete (the selftest's temp dir).
+    global USAGE_LOG
+    USAGE_LOG = resolve_usage_log(conf_path)
 
     if a.command == "doctor":
         return cmd_doctor(conf)
