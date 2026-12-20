@@ -4,8 +4,11 @@ What shipped, in plain words. This file did not exist before 2026-11-06: the ent
 recorded after the fact from the tag, not backdated.
 
 ## [Unreleased]
+
+## [1.0.4] - 2026-12-20
 ### Fixed
-- **`panel.json` is found in the project the command runs in.** The usage log now follows the config that passed validation, so a rejected config cannot point it at a deleted folder. Thanks to @Beehtrix (#6).
+- **A `panel.json` in the folder you run from is found, and you decide whether to use it.** A config can run commands and send API keys, so one found only in the current folder is reported, not used, until you pass `--conf panel.json` or set `SECONDOP_PANEL_CONF`. The config beside the script works as before. The usage log follows the config that passed validation. Discovery by @Beehtrix (#6).
+- **Command rails installed as `.cmd` shims (npm on Windows) start.** The executable is resolved through `PATH` before launch. Thanks to @Beehtrix (#7).
 
 
 ## [1.0.3] - 2026-12-12

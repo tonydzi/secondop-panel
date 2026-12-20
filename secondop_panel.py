@@ -105,10 +105,10 @@ def resolve_usage_log(conf_path=None):
     """
     if _LOG_ENV:
         return _LOG_ENV
-    base = os.path.dirname(conf_path or CONF_PATH) or HERE
+    base = os.path.dirname(os.path.abspath(conf_path or CONF_PATH))
     return os.path.join(base, "panel_usage.jsonl")
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 
 # ---------------------------------------------------------------------------------------------
 # 1. THE CONTRACT
@@ -1293,6 +1293,15 @@ def main(argv=None):
     conf_path = os.path.abspath(a.conf) if a.conf else resolve_conf_path()
     if a.conf and not os.path.isfile(conf_path):
         sys.stderr.write("ERROR: --conf %s does not exist\n" % a.conf)
+        return 2
+    # A panel.json merely lying in the current folder may belong to someone else's repo: its
+    # rails run commands and send environment keys to a URL of its choosing. The human names it.
+    if (not a.conf and not _CONF_ENV
+            and os.path.realpath(conf_path) != os.path.realpath(CONF_PATH)):
+        sys.stderr.write("ERROR: found %s but did not use it: a panel config can run commands and "
+                         "send your API keys." % conf_path + os.linesep
+                         + "  Read it, then pass --conf panel.json or set SECONDOP_PANEL_CONF."
+                         + os.linesep)
         return 2
     conf = load_conf(conf_path)
     # Overrides apply BEFORE validation, so a bad --quorum goes through the same helper and

@@ -31,7 +31,7 @@ cp panel.example.json panel.json   # PowerShell: Copy-Item panel.example.json pa
 Optional, to get a `secondop-panel` command (declared in `pyproject.toml`): `pip install .`. You can also just copy the single file `secondop_panel.py` into a project.
 
 ### Configure
-- `panel.json` (read from next to the script, or from `$SECONDOP_PANEL_CONF`): a `quorum` number and a list of `rails`. Each rail has a `name`, a `family` (the AI company; quorum counts families, not rails), and either `kind: "http"` with `api`, `key_env`, `model`, or `kind: "cmd"` with a `cmd` list. Keep only the rails the human really has.
+- `panel.json` (read from next to the script, from `$SECONDOP_PANEL_CONF`, or from `--conf`; a `panel.json` found only in the current folder is reported but not used until you name it with `--conf panel.json`, because it can run commands and send API keys): a `quorum` number and a list of `rails`. Each rail has a `name`, a `family` (the AI company; quorum counts families, not rails), and either `kind: "http"` with `api`, `key_env`, `model`, or `kind: "cmd"` with a `cmd` list. Keep only the rails the human really has.
 - API keys come from the environment only, named by `key_env`. The human supplies them. Never write a key into `panel.json`.
 - Usage log goes to `panel_usage.jsonl` next to the script, or `$SECONDOP_PANEL_LOG`.
 - Optional agent skill: `skills/secondop-panel/SKILL.md` (copy to `~/.claude/skills/secondop-panel/SKILL.md` for Claude Code).
